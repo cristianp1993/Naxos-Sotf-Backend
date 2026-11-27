@@ -253,9 +253,26 @@ class AuthController {
   // Cambiar contraseña
   static async changePassword(req, res) {
     try {
+      // Política para la NUEVA contraseña (las existentes siguen funcionando en login)
+      // bcrypt solo usa los primeros 72 bytes, por eso el máximo.
       const changePasswordSchema = Joi.object({
-        currentPassword: Joi.string().required(),
-        newPassword: Joi.string().min(6).required(),
+        currentPassword: Joi.string().max(128).required().messages({
+          'any.required': 'Ingresa tu contraseña actual',
+          'string.empty': 'Ingresa tu contraseña actual',
+        }),
+        newPassword: Joi.string()
+          .min(8)
+          .max(72)
+          .pattern(/[A-Z]/, 'una letra mayúscula')
+          .pattern(/[^A-Za-z0-9]/, 'un carácter especial')
+          .required()
+          .messages({
+            'string.min': 'La nueva contraseña debe tener al menos 8 caracteres',
+            'string.max': 'La nueva contraseña no puede superar 72 caracteres',
+            'string.pattern.name': 'La nueva contraseña debe incluir al menos {#name}',
+            'any.required': 'Ingresa la nueva contraseña',
+            'string.empty': 'Ingresa la nueva contraseña',
+          }),
       });
 
       const { error, value } = changePasswordSchema.validate(req.body);
@@ -267,6 +284,13 @@ class AuthController {
       }
 
       const { currentPassword, newPassword } = value;
+
+      if (currentPassword === newPassword) {
+        return res.status(400).json({
+          error: 'Datos de entrada inválidos',
+          message: 'La nueva contraseña debe ser diferente a la actual',
+        });
+      }
       const userId = req.user?.user_id || req.user?.userId;
 
       if (!userId) {
@@ -299,7 +323,8 @@ class AuthController {
       // Verificar contraseña actual
       const isCurrentPasswordValid = await bcrypt.compare(currentPassword, user.password_hash);
       if (!isCurrentPasswordValid) {
-        return res.status(401).json({
+        // 400 (no 401) para que el cliente no lo confunda con sesión expirada
+        return res.status(400).json({
           error: 'Contraseña actual incorrecta',
           message: 'La contraseña actual que ingresaste es incorrecta',
         });
